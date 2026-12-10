@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AJI 2026 · Evaluación de pósters</title>
+<style>
+  :root { --verde:#2f5d50; --verde2:#e6efe9; --gris:#6b7280; --borde:#d9dee3; --amarillo:#fff4c2; --rojo:#b42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:#f6f7f8; color:#1f2933; }
+  header { background:var(--verde); color:#fff; padding:16px; }
+  header h1 { margin:0; font-size:1.15rem; }
+  header p { margin:4px 0 0; opacity:.85; font-size:.9rem; }
+  main { max-width:720px; margin:0 auto; padding:16px; }
+  .card { background:#fff; border:1px solid var(--borde); border-radius:12px; padding:14px; margin-bottom:12px; }
+  label { font-weight:600; display:block; margin-bottom:6px; }
+  input[type=text], textarea { width:100%; padding:12px; font-size:1rem; border:1px solid var(--borde); border-radius:8px; }
+  textarea { min-height:56px; resize:vertical; font-family:inherit; }
+  .sug { list-style:none; margin:6px 0 0; padding:0; border:1px solid var(--borde); border-radius:8px; max-height:260px; overflow:auto; background:#fff; }
+  .sug li { padding:12px; border-bottom:1px solid #eef0f2; cursor:pointer; }
+  .sug li:last-child { border-bottom:0; }
+  .sug li:hover, .sug li:focus { background:var(--verde2); outline:none; }
+  .who { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .who strong { font-size:1.05rem; }
+  button.link { background:none; border:0; color:var(--verde); text-decoration:underline; font-size:.95rem; cursor:pointer; padding:4px; }
+  .prog { height:8px; background:#e5e7eb; border-radius:99px; overflow:hidden; margin-top:10px; }
+  .prog > div { height:100%; background:var(--verde); width:0; transition:width .3s; }
+  .muted { color:var(--gris); font-size:.9rem; }
+  h2 { font-size:1rem; margin:20px 0 8px; color:var(--verde); }
+  .p-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .num { font-weight:700; font-size:1.1rem; }
+  .eje { font-size:.75rem; background:var(--verde2); color:var(--verde); padding:3px 8px; border-radius:99px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:60%; }
+  .titulo { margin:8px 0 2px; font-weight:500; }
+  .autor { margin:0 0 10px; }
+  .scores { display:flex; gap:8px; }
+  .scores button { flex:1; padding:12px 0; font-size:1.1rem; font-weight:700; border:1.5px solid var(--borde); background:#fff; border-radius:10px; cursor:pointer; }
+  .scores button.on { background:var(--verde); color:#fff; border-color:var(--verde); }
+  .scale { display:flex; justify-content:space-between; font-size:.75rem; color:var(--gris); margin:4px 2px 10px; }
+  .card.pend { border-left:5px solid #e9c46a; }
+  .card.done { border-left:5px solid var(--verde); }
+  .estado { font-size:.85rem; margin-top:6px; min-height:1.2em; }
+  .estado.err { color:var(--rojo); }
+  .estado.ok { color:var(--verde); }
+  .aviso { background:var(--amarillo); border-radius:8px; padding:10px 12px; font-size:.9rem; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AJI 2026 · Evaluación de pósters</h1>
+  <p>Poné tu nombre, buscá tus pósters y puntualos del 1 al 5.</p>
+</header>
+<main>
+  <section id="paso-nombre" class="card">
+    <label for="q">¿Quién sos?</label>
+    <input id="q" type="text" placeholder="Escribí tu nombre o apellido…" autocomplete="off">
+    <ul id="sug" class="sug hidden"></ul>
+    <p id="msg-nombres" class="muted">Cargando nombres…</p>
+  </section>
+
+  <section id="paso-posters" class="hidden">
+    <div class="card">
+      <div class="who"><div><span class="muted">Evaluando como</span><br><strong id="yo"></strong></div>
+        <button class="link" id="cambiar">No soy yo</button></div>
+      <div class="prog"><div id="bar"></div></div>
+      <p class="muted" id="resumen"></p>
+    </div>
+    <p class="aviso">El puntaje se guarda al tocar el número. Lo podés cambiar las veces que quieras. El comentario es opcional y se guarda con “Guardar comentario”.</p>
+    <div id="lista"></div>
+  </section>
+</main>
+
+<script>
+// Pegá acá la URL de la aplicación web de Apps Script (termina en /exec)
+const API_URL = 'PEGAR_URL_DE_APPS_SCRIPT_AQUI';
+
+const $ = s => document.querySelector(s);
+const sinTildes = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+let NOMBRES = [], YO = null, POSTERS = [];
+
+async function api(params) {
+  const url = API_URL + '?' + new URLSearchParams(params).toString();
+  const r = await fetch(url, { redirect: 'follow' });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'Error');
+  return j;
+}
+
+function pintarSugerencias() {
+  const q = sinTildes($('#q').value.trim());
+  const ul = $('#sug');
+  const lista = q ? NOMBRES.filter(n => sinTildes(n).includes(q)) : NOMBRES;
+  ul.innerHTML = '';
+  lista.forEach(n => {
+    const li = document.createElement('li');
+    li.textContent = n; li.tabIndex = 0;
+    li.onclick = () => elegir(n);
+    li.onkeydown = e => { if (e.key === 'Enter') elegir(n); };
+    ul.appendChild(li);
+  });
+  ul.classList.toggle('hidden', lista.length === 0);
+  $('#msg-nombres').textContent = lista.length ? '' : 'No encontramos ese nombre. Avisale al staff de la AJI.';
+}
+
+async function cargarNombres() {
+  try {
+    NOMBRES = (await api({ action: 'nombres' })).nombres;
+    $('#msg-nombres').textContent = '';
+    pintarSugerencias();
+    const guardado = localStorage.getItem('aji26_evaluador');
+    if (guardado && NOMBRES.includes(guardado)) elegir(guardado);
+  } catch (e) {
+    $('#msg-nombres').textContent = 'No se pudo conectar: ' + e.message;
+  }
+}
+
+async function elegir(n) {
+  YO = n;
+  try { localStorage.setItem('aji26_evaluador', n); } catch (e) {}
+  $('#paso-nombre').classList.add('hidden');
+  $('#paso-posters').classList.remove('hidden');
+  $('#yo').textContent = n;
+  $('#lista').innerHTML = '<p class="muted">Cargando tus pósters…</p>';
+  try {
+    POSTERS = (await api({ action: 'posters', nombre: n })).posters;
+    pintarPosters();
+  } catch (e) {
+    $('#lista').innerHTML = '<p class="estado err">No se pudieron cargar tus pósters: ' + e.message + '</p>';
+  }
+}
+
+function pintarResumen() {
+  const hechos = POSTERS.filter(p => p.puntaje).length;
+  $('#bar').style.width = (POSTERS.length ? 100 * hechos / POSTERS.length : 0) + '%';
+  $('#resumen').textContent = `${hechos} de ${POSTERS.length} pósters evaluados`;
+}
+
+function pintarPosters() {
+  const cont = $('#lista');
+  cont.innerHTML = '';
+  if (!POSTERS.length) { cont.innerHTML = '<p class="muted">No tenés pósters asignados. Si es un error, avisale al staff.</p>'; pintarResumen(); return; }
+  const dias = [...new Set(POSTERS.map(p => p.dia))];
+  dias.forEach(dia => {
+    const h = document.createElement('h2'); h.textContent = dia; cont.appendChild(h);
+    POSTERS.filter(p => p.dia === dia).sort((a, b) => a.poster.localeCompare(b.poster)).forEach(p => cont.appendChild(tarjeta(p)));
+  });
+  pintarResumen();
+}
+
+function tarjeta(p) {
+  const c = document.createElement('div');
+  c.className = 'card ' + (p.puntaje ? 'done' : 'pend');
+  c.innerHTML = `
+    <div class="p-head"><span class="num"></span><span class="eje"></span></div>
+    <p class="titulo"></p><p class="autor muted"></p>
+    <div class="scores">${[1,2,3,4,5].map(v => `<button data-v="${v}">${v}</button>`).join('')}</div>
+    <div class="scale"><span>Flojo</span><span>Excelente</span></div>
+    <textarea placeholder="Comentario (opcional)"></textarea>
+    <button class="link guardar-com">Guardar comentario</button>
+    <div class="estado"></div>`;
+  c.querySelector('.num').textContent = p.poster;
+  c.querySelector('.eje').textContent = p.eje; c.querySelector('.eje').title = p.eje;
+  c.querySelector('.titulo').textContent = p.titulo;
+  c.querySelector('.autor').textContent = p.autor;
+  const ta = c.querySelector('textarea'); ta.value = p.comentario || '';
+  const est = c.querySelector('.estado');
+  const marcar = () => c.querySelectorAll('.scores button').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === p.puntaje));
+  marcar();
+
+  async function enviar(v) {
+    est.className = 'estado'; est.textContent = 'Guardando…';
+    try {
+      await api({ action: 'guardar', nombre: YO, poster: p.poster, puntaje: v, comentario: ta.value });
+      p.puntaje = v; p.comentario = ta.value; marcar();
+      c.className = 'card done';
+      est.className = 'estado ok'; est.textContent = `✓ Guardado: ${v}/5`;
+      pintarResumen();
+    } catch (e) {
+      est.className = 'estado err'; est.textContent = 'No se guardó: ' + e.message + '. Probá de nuevo.';
+    }
+  }
+  c.querySelectorAll('.scores button').forEach(b => b.onclick = () => enviar(Number(b.dataset.v)));
+  c.querySelector('.guardar-com').onclick = () => {
+    if (!p.puntaje) { est.className = 'estado err'; est.textContent = 'Primero elegí un puntaje.'; return; }
+    enviar(p.puntaje);
+  };
+  return c;
+}
+
+$('#q').addEventListener('input', pintarSugerencias);
+$('#cambiar').onclick = () => {
+  try { localStorage.removeItem('aji26_evaluador'); } catch (e) {}
+  YO = null; $('#q').value = '';
+  $('#paso-posters').classList.add('hidden'); $('#paso-nombre').classList.remove('hidden');
+  pintarSugerencias();
+};
+cargarNombres();
+</script>
+</body>
+</html>
