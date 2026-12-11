@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AJI 2026 · Sorteos</title>
+<style>
+  :root { --verde:#2f5d50; --verde2:#e6efe9; --oro:#f2b705; --gris:#6b7280; --borde:#d9dee3; --rojo:#b42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:#f6f7f8; color:#1f2933; }
+  header { background:var(--verde); color:#fff; padding:18px 20px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:1.4rem; }
+  header .info { font-size:.9rem; opacity:.9; }
+  main { max-width:980px; margin:0 auto; padding:20px; }
+  .premios { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+  .premio { background:#fff; border:2px solid var(--borde); border-radius:12px; padding:12px; cursor:pointer; text-align:left; font:inherit; }
+  .premio .t { font-weight:700; }
+  .premio .g { font-size:.85rem; color:var(--gris); margin-top:4px; min-height:1.2em; }
+  .premio.sel { border-color:var(--verde); background:var(--verde2); }
+  .premio.hecho .g { color:var(--verde); font-weight:600; }
+  .escenario { background:#fff; border:1px solid var(--borde); border-radius:16px; margin:20px 0; padding:28px 20px; text-align:center; }
+  .escenario .que { color:var(--gris); font-size:1rem; margin-bottom:10px; }
+  .nombre { min-height:2.6em; display:flex; flex-direction:column; justify-content:center; }
+  .nombre .ap { font-size:clamp(2.2rem,7vw,4.5rem); font-weight:800; line-height:1.05; letter-spacing:.5px; }
+  .nombre .nom { font-size:clamp(1.2rem,3.5vw,2rem); color:var(--gris); margin-top:6px; }
+  .nombre.girando .ap { color:#9aa5b1; }
+  .nombre.ganador .ap { color:var(--verde); }
+  .botones { display:flex; gap:12px; justify-content:center; flex-wrap:wrap; margin-top:22px; }
+  button.big { font:inherit; font-size:1.15rem; font-weight:700; padding:14px 26px; border-radius:12px; border:0; cursor:pointer; }
+  .b1 { background:var(--verde); color:#fff; }
+  .b2 { background:#fff; color:var(--rojo); border:2px solid var(--rojo) !important; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+    .estado { margin-top:12px; font-size:.9rem; color:var(--gris); min-height:1.2em; }
+  .estado.err { color:var(--rojo); }
+  table { width:100%; border-collapse:collapse; background:#fff; border-radius:12px; overflow:hidden; border:1px solid var(--borde); }
+  th, td { padding:10px 12px; text-align:left; border-bottom:1px solid #eef0f2; font-size:.95rem; }
+  th { background:#f1f4f3; }
+  .ausentes { color:var(--gris); font-size:.85rem; }
+  .pie { display:flex; justify-content:space-between; align-items:center; margin:24px 0 8px; }
+  .link { background:none; border:0; color:var(--gris); text-decoration:underline; cursor:pointer; font:inherit; font-size:.85rem; }
+  @keyframes pop { 0%{transform:scale(.8);opacity:0} 60%{transform:scale(1.06);opacity:1} 100%{transform:scale(1)} }
+  .nombre.ganador { animation:pop .5s ease-out; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AJI 2026 · Sorteos</h1>
+  <div class="info" id="info">Cargando lista de presentes…</div>
+</header>
+<main>
+  <div class="premios" id="premios"></div>
+
+  <section class="escenario">
+    <div class="que" id="que">Elegí un premio para sortear</div>
+    <div class="nombre" id="nombre"><div class="ap">—</div><div class="nom"></div></div>
+    <div class="botones">
+      <button class="big b1" id="btnSortear" disabled>🎲 Sortear</button>
+      <button class="big b2" id="btnOtro" disabled>No está → sortear otro</button>
+    </div>
+    <div class="estado" id="estado"></div>
+  </section>
+
+  <h2 style="font-size:1.05rem;color:var(--verde)">Ganadores</h2>
+  <table>
+    <thead><tr><th>Premio</th><th>Ganador/a</th><th>No estaban</th></tr></thead>
+    <tbody id="tabla"></tbody>
+  </table>
+  <div class="pie">
+    <span class="ausentes">La lista de presentes se vuelve a leer en cada sorteo.</span>
+    <button class="link" id="reset">Reiniciar todos los sorteos</button>
+  </div>
+</main>
+
+<script>
+// Pegá acá la URL de la aplicación web del Apps Script de la planilla de asistentes (termina en /exec)
+const API_URL = 'https://script.google.com/macros/s/AKfycbwaqlNLHzY_mQe_9VFoNsFR-2yK1FuWNvUDRxWLLt5oGIADxM3BQUUzy4yuSnJECnuK/exec';
+
+const PREMIOS = [
+  { id: 'comp1', t: 'Compostera 1', s: 'almuerzo' },
+  { id: 'comp2', t: 'Compostera 2', s: 'almuerzo' },
+  { id: 'taq', t: 'Taq', s: '' },
+  { id: 'pip1', t: 'Pipeta 1', s: '' },
+  { id: 'pip2', t: 'Pipeta 2', s: '' },
+  { id: 'pip3', t: 'Pipeta 3', s: '' },
+  { id: 'silla', t: 'Silla', s: '' },
+];
+const KEY = 'aji26_sorteos';
+const $ = s => document.querySelector(s);
+let estado = cargar();   // { premioId: { ganador: {apellido,nombre}|null, ausentes: [...] } }
+let sel = null, presentes = [], girando = false;
+
+function cargar() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
+function guardar() { try { localStorage.setItem(KEY, JSON.stringify(estado)); } catch (e) {} }
+const clave = p => (p.apellido + '|' + p.nombre).toLowerCase();
+const txt = p => p ? `${p.apellido}, ${p.nombre}` : '';
+const azar = n => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] % n; };
+
+async function leerPresentes() {
+  const r = await fetch(API_URL + '?action=presentes', { redirect: 'follow' });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'Error');
+  presentes = j.presentes;
+  $('#info').textContent = `${presentes.length} presentes · actualizado ${new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+function candidatos() {
+  const e = estado[sel] || { ausentes: [] };
+  const excl = new Set(e.ausentes.map(clave));
+  if (e.ganador) excl.add(clave(e.ganador));
+  return presentes.filter(p => !excl.has(clave(p)));
+}
+
+function mostrar(p, clase) {
+  const n = $('#nombre');
+  n.className = 'nombre ' + (clase || '');
+  n.querySelector('.ap').textContent = p ? p.apellido : '—';
+  n.querySelector('.nom').textContent = p ? p.nombre : '';
+}
+
+async function sortear(noEsta) {
+  if (!sel || girando) return;
+  girando = true; botones();
+  const e = estado[sel] = estado[sel] || { ganador: null, ausentes: [] };
+  if (noEsta && e.ganador) { e.ausentes.push(e.ganador); e.ganador = null; guardar(); pintar(); }
+  $('#estado').className = 'estado'; $('#estado').textContent = 'Leyendo la lista de presentes…';
+  try { await leerPresentes(); }
+  catch (err) {
+    if (!presentes.length) { $('#estado').className = 'estado err'; $('#estado').textContent = 'No se pudo leer la lista: ' + err.message; girando = false; botones(); return; }
+    $('#estado').textContent = 'No se pudo actualizar la lista; uso la última leída.';
+  }
+  const c = candidatos();
+  if (!c.length) { $('#estado').className = 'estado err'; $('#estado').textContent = 'No quedan personas para sortear.'; girando = false; botones(); return; }
+  $('#estado').textContent = `Sorteando entre ${c.length} personas…`;
+  const ganador = c[azar(c.length)];
+  const pasos = 28;
+  for (let i = 0; i < pasos; i++) {
+    mostrar(c[azar(c.length)], 'girando');
+    await new Promise(r => setTimeout(r, 40 + i * i * 0.35));
+  }
+  mostrar(ganador, 'ganador');
+  e.ganador = ganador; guardar();
+  $('#estado').textContent = `Sorteado entre ${c.length} personas.`;
+  girando = false; pintar(); botones();
+}
+
+function elegir(id) {
+  if (girando) return;
+  sel = id;
+  const p = PREMIOS.find(x => x.id === id);
+  $('#que').textContent = 'Sorteo: ' + p.t + (p.s ? ` (${p.s})` : '');
+  const e = estado[id];
+  mostrar(e && e.ganador, e && e.ganador ? 'ganador' : '');
+  $('#estado').textContent = '';
+  pintar(); botones();
+}
+
+function botones() {
+  const e = sel && estado[sel];
+  $('#btnSortear').disabled = !sel || girando;
+  $('#btnSortear').textContent = e && e.ganador ? '🎲 Volver a sortear' : '🎲 Sortear';
+  $('#btnOtro').disabled = !sel || girando || !(e && e.ganador);
+}
+
+function pintar() {
+  const cont = $('#premios'); cont.innerHTML = '';
+  PREMIOS.forEach(p => {
+    const e = estado[p.id];
+    const b = document.createElement('button');
+    b.className = 'premio' + (p.id === sel ? ' sel' : '') + (e && e.ganador ? ' hecho' : '');
+    b.innerHTML = '<div class="t"></div><div class="g"></div>';
+    b.querySelector('.t').textContent = p.t + (p.s ? ` · ${p.s}` : '');
+    b.querySelector('.g').textContent = e && e.ganador ? '🏆 ' + e.ganador.apellido : 'sin sortear';
+    b.onclick = () => elegir(p.id);
+    cont.appendChild(b);
+  });
+  const tb = $('#tabla'); tb.innerHTML = '';
+  PREMIOS.forEach(p => {
+    const e = estado[p.id] || { ganador: null, ausentes: [] };
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td></td><td></td><td class="ausentes"></td>';
+    tr.children[0].textContent = p.t;
+    tr.children[1].textContent = txt(e.ganador) || '—';
+    tr.children[2].textContent = e.ausentes.map(txt).join(' · ');
+    tb.appendChild(tr);
+  });
+}
+
+$('#btnSortear').onclick = () => {
+  const e = estado[sel];
+  if (e && e.ganador && !confirm('Este premio ya tiene ganador/a. ¿Sortear de nuevo? (el anterior no queda como ausente)')) return;
+  if (e && e.ganador) e.ganador = null;
+  sortear(false);
+};
+$('#btnOtro').onclick = () => sortear(true);
+$('#reset').onclick = () => {
+  if (!confirm('¿Borrar todos los ganadores y ausentes de los 7 sorteos?')) return;
+  estado = {}; guardar(); sel = null; mostrar(null); $('#que').textContent = 'Elegí un premio para sortear'; pintar(); botones();
+};
+pintar();
+leerPresentes().catch(err => { $('#info').textContent = 'No se pudo leer la lista: ' + err.message; });
+</script>
+</body>
+</html>
